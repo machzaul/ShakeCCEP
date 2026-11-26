@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import { ControllerStatus, GameState } from '@/types/game';
 import { hardwareBridge } from '@/lib/hardwareBridge';
 import { audioManager } from '@/lib/audioManager';
@@ -12,6 +13,12 @@ interface OperatorOverlayProps {
   score: number;
   energy: number;
   onResetSession: () => void;
+}
+
+interface NetworkIpInfo {
+  name: string;
+  ip: string;
+  type: string;
 }
 
 export const OperatorOverlay: React.FC<OperatorOverlayProps> = ({
@@ -27,11 +34,77 @@ export const OperatorOverlay: React.FC<OperatorOverlayProps> = ({
   const [fps, setFps] = useState(60);
   const [dbStatus, setDbStatus] = useState('READY');
   const [isResettingDb, setIsResettingDb] = useState(false);
+  const [localIp, setLocalIp] = useState<string>('localhost');
+  const [allIps, setAllIps] = useState<NetworkIpInfo[]>([]);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const unsub = hardwareBridge.onStatus((s) => setStatus(s));
     return unsub;
   }, []);
+
+  // Fetch local network IP and generate QR Code when overlay is opened
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let isMounted = true;
+    async function loadNetworkInfo() {
+      try {
+        const res = await fetch('/api/operator');
+        if (res.ok) {
+          const data = await res.json();
+          if (!isMounted) return;
+          const ip = data.localIp || 'localhost';
+          setLocalIp(ip);
+          if (data.allIps) setAllIps(data.allIps);
+
+          const operatorUrl = `http://${ip}:3000/operator`;
+          const qr = await QRCode.toDataURL(operatorUrl, {
+            margin: 1,
+            width: 180,
+            color: {
+              dark: '#000000',
+              light: '#ffffff',
+            },
+          });
+          if (isMounted) setQrDataUrl(qr);
+        }
+      } catch (err) {
+        console.error('Error fetching operator network info:', err);
+      }
+    }
+
+    loadNetworkInfo();
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen]);
+
+  const handleSelectIp = async (ip: string) => {
+    setLocalIp(ip);
+    const operatorUrl = `http://${ip}:3000/operator`;
+    try {
+      const qr = await QRCode.toDataURL(operatorUrl, {
+        margin: 1,
+        width: 180,
+        color: {
+          dark: '#000000',
+          light: '#ffffff',
+        },
+      });
+      setQrDataUrl(qr);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCopyUrl = () => {
+    const url = `http://${localIp}:3000/operator`;
+    navigator.clipboard?.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   // Simple FPS calculation
   useEffect(() => {
@@ -67,26 +140,38 @@ export const OperatorOverlay: React.FC<OperatorOverlayProps> = ({
   };
 
   const handleResetLeaderboard = async () => {
-    if (!confirm('Are you sure you want to completely erase the local SQLite leaderboard?')) {
+    if (
+      !confirm(
+        'YAKIN INGIN MENGHAPUS SEMUA DATA PEMAIN?\n\nSemua riwayat skor, rekor jarak, dan leaderboard hari ini akan direset dari nol.'
+      )
+    ) {
       return;
     }
     setIsResettingDb(true);
     try {
+      try {
+        localStorage.removeItem('cokeitup_real_plays');
+      } catch {
+        // ignore
+      }
       const res = await fetch('/api/leaderboard', { method: 'DELETE' });
       if (res.ok) {
-        setDbStatus('LEADERBOARD ERASED');
+        setDbStatus('DATA PEMAIN TERHAPUS');
+        onResetSession();
         setTimeout(() => setDbStatus('READY'), 3000);
       }
     } catch {
-      setDbStatus('ERROR RESETTING DB');
+      setDbStatus('GAGAL RESET DB');
     } finally {
       setIsResettingDb(false);
     }
   };
 
+  const currentOperatorUrl = `http://${localIp}:3000/operator`;
+
   return (
     <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4 text-white select-none">
-      <div className="bg-slate-900 border-2 border-red-600 rounded-3xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl flex flex-col gap-5">
+      <div className="bg-slate-900 border-2 border-red-600 rounded-3xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl flex flex-col gap-5">
         {/* Header */}
         <div className="flex justify-between items-center border-b border-slate-700 pb-4">
           <div>
@@ -97,10 +182,7 @@ export const OperatorOverlay: React.FC<OperatorOverlayProps> = ({
               </span>
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Windows Mini PC Offline Arcade Monitor ·{' '}
-              <a href="/operator" target="_blank" className="text-amber-400 hover:text-amber-300 underline font-bold">
-                📱 Buka Halaman Mobile Operator (/operator)
-              </a>
+              Windows Mini PC Offline Arcade Monitor & Mobile Hotspot Remote
             </p>
           </div>
           <button
@@ -109,6 +191,84 @@ export const OperatorOverlay: React.FC<OperatorOverlayProps> = ({
           >
             CLOSE (ESC / O)
           </button>
+        </div>
+
+        {/* Mobile Operator QR Code Card */}
+        <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border-2 border-amber-500/50 rounded-2xl p-4 flex flex-col md:flex-row items-center gap-4 shadow-xl">
+          {/* QR Code */}
+          <div className="bg-white p-2.5 rounded-xl shadow-md shrink-0 flex items-center justify-center">
+            {qrDataUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={qrDataUrl}
+                alt="Scan QR for Mobile Operator"
+                className="w-32 h-32 md:w-36 md:h-36 object-contain"
+              />
+            ) : (
+              <div className="w-32 h-32 md:w-36 md:h-36 flex items-center justify-center text-slate-800 text-xs font-mono animate-pulse">
+                Membuat QR...
+              </div>
+            )}
+          </div>
+
+          {/* Connection Details & Mobile Link */}
+          <div className="flex flex-col gap-2 min-w-0 flex-1 w-full">
+            <div className="flex items-center gap-2">
+              <span className="text-base">📱</span>
+              <span className="font-extrabold text-sm uppercase tracking-wide text-amber-400">
+                Akses Mobile Operator via HP
+              </span>
+              <span className="text-[10px] bg-amber-500/20 text-amber-300 font-bold px-2 py-0.5 rounded border border-amber-500/30">
+                HOTSPOT / WIFI
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Hubungkan HP ke <strong>Mobile Hotspot / WiFi</strong> yang sama dengan Mini PC ini, lalu scan QR Code atau buka tautan di bawah:
+            </p>
+
+            <div className="flex items-center gap-2 bg-slate-800/90 border border-slate-700 px-3 py-2 rounded-xl">
+              <span className="font-mono text-xs text-amber-300 font-bold truncate flex-1">
+                {currentOperatorUrl}
+              </span>
+              <button
+                onClick={handleCopyUrl}
+                className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 active:bg-amber-700 text-slate-950 text-xs font-black rounded-lg transition-colors cursor-pointer shrink-0"
+              >
+                {copied ? 'Tersalin! ✓' : 'Salin'}
+              </button>
+              <a
+                href="/operator"
+                target="_blank"
+                rel="noreferrer"
+                className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold rounded-lg border border-slate-600 transition-colors shrink-0"
+              >
+                Buka
+              </a>
+            </div>
+
+            {/* Multiple Network Adapters Switcher */}
+            {allIps.length > 1 && (
+              <div className="flex items-center gap-2 pt-1 text-[11px] text-slate-400">
+                <span>Pilih Network:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {allIps.map((item) => (
+                    <button
+                      key={item.ip}
+                      onClick={() => handleSelectIp(item.ip)}
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] border transition-colors cursor-pointer ${
+                        localIp === item.ip
+                          ? 'bg-amber-500/30 text-amber-300 border-amber-500/60 font-bold'
+                          : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-700'
+                      }`}
+                    >
+                      {item.type.toUpperCase()}: {item.ip}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Diagnostic Metrics Grid */}
@@ -227,13 +387,14 @@ export const OperatorOverlay: React.FC<OperatorOverlayProps> = ({
 
         {/* Database Management */}
         <div className="flex justify-between items-center border-t border-slate-800 pt-4 text-xs text-slate-400">
-          <span>Keyboard shortcut: Press [O] or [Ctrl + Shift + D] to toggle console anytime</span>
+          <span>Keyboard shortcut: Press [O] untuk console, atau [P] untuk QR Code HP</span>
           <button
             onClick={handleResetLeaderboard}
             disabled={isResettingDb}
-            className="px-3 py-1.5 bg-red-900/60 hover:bg-red-800 text-red-200 border border-red-700 rounded-lg font-semibold uppercase cursor-pointer"
+            className="px-3.5 py-2 bg-gradient-to-r from-red-950 to-red-900 hover:from-red-900 hover:to-red-800 text-red-200 border border-red-700/80 rounded-xl font-bold uppercase tracking-wider cursor-pointer shadow-md transition-all flex items-center gap-1.5"
           >
-            {isResettingDb ? 'RESETTING...' : 'RESET LOCAL LEADERBOARD'}
+            <span>🗑️</span>
+            <span>{isResettingDb ? 'MENGHAPUS...' : 'HAPUS DATA PEMAIN (RESET SKOR)'}</span>
           </button>
         </div>
       </div>

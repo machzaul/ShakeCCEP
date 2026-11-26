@@ -132,10 +132,55 @@ export async function getTopLeaderboard(limit = 10): Promise<LeaderboardEntry[]>
 }
 
 /**
- * Reset leaderboard (operator function)
+ * Retrieve summary player statistics
+ */
+export async function getPlayerDataStats(): Promise<{
+  totalPlayers: number;
+  bestScore: number;
+  bestDistance: number;
+  latestPlayerName: string;
+}> {
+  await initDatabase();
+  try {
+    const res = await db.execute(`
+      SELECT 
+        COUNT(*) AS total_count,
+        COALESCE(MAX(total_score), 0) AS max_score,
+        COALESCE(MAX(flight_distance), 0) AS max_distance
+      FROM game_results
+    `);
+
+    const latestRes = await db.execute(`
+      SELECT player_name FROM game_results ORDER BY id DESC LIMIT 1
+    `);
+
+    return {
+      totalPlayers: Number(res.rows[0]?.total_count ?? 0),
+      bestScore: Number(res.rows[0]?.max_score ?? 0),
+      bestDistance: Number(res.rows[0]?.max_distance ?? 0),
+      latestPlayerName: latestRes.rows[0]?.player_name ? String(latestRes.rows[0].player_name) : '-',
+    };
+  } catch (err) {
+    console.error('Failed to get player stats:', err);
+    return {
+      totalPlayers: 0,
+      bestScore: 0,
+      bestDistance: 0,
+      latestPlayerName: '-',
+    };
+  }
+}
+
+/**
+ * Reset leaderboard and all player data (operator function)
  */
 export async function resetLeaderboard(): Promise<void> {
   await initDatabase();
   await db.execute(`DELETE FROM game_results;`);
+  try {
+    await db.execute(`DELETE FROM sqlite_sequence WHERE name='game_results';`);
+  } catch {
+    // sqlite_sequence might not exist yet if table is empty
+  }
 }
 

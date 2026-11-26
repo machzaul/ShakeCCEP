@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { hardwareBridge } from '@/lib/hardwareBridge';
 import { audioManager } from '@/lib/audioManager';
 import { OperatorOverlay } from '@/components/OperatorOverlay';
+import { OperatorQrModal } from '@/components/OperatorQrModal';
 import { IdleScreen } from '@/components/totem/IdleScreen';
 import { ShakeScreen } from '@/components/totem/ShakeScreen';
 import { FlightScreen } from '@/components/totem/FlightScreen';
@@ -56,6 +57,7 @@ export const TotemGame: React.FC = () => {
 
   const [activeScreen, setActiveScreen] = useState<'idle' | 'shake' | 'fly' | 'res'>('idle');
   const [isOperatorOpen, setIsOperatorOpen] = useState(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [opState, setOpState] = useState<GameState>('ATTRACT');
   const [opScore, setOpScore] = useState(0);
   const [opEnergy, setOpEnergy] = useState(0);
@@ -70,7 +72,7 @@ export const TotemGame: React.FC = () => {
     rkT: 1,
     rkTxt: "Farthest flight today. You're unstoppable!",
   });
-  const [resTimer, setResTimer] = useState(20);
+  const [resTimer, setResTimer] = useState(30);
   const [isAudioMuted, setIsAudioMuted] = useState(!audioManager.isEnabled());
 
   const toggleAudio = useCallback(() => {
@@ -88,6 +90,7 @@ export const TotemGame: React.FC = () => {
     t0: 0,
     lastShake: 0,
     idleShakes: [] as number[],
+    resShakes: 0,
     fi: 0,
     shi: 0,
     jfi: 0,
@@ -114,6 +117,8 @@ export const TotemGame: React.FC = () => {
     },
     timers: [] as number[],
     resInterval: 0 as unknown as ReturnType<typeof setInterval>,
+    homeLocked: false,
+    unlockHomeTimer: 0 as unknown as ReturnType<typeof setTimeout>,
   });
 
   const clearTimers = useCallback(() => {
@@ -121,16 +126,28 @@ export const TotemGame: React.FC = () => {
     eng.timers.forEach((id) => clearTimeout(id));
     eng.timers = [];
     clearInterval(eng.resInterval);
+    clearTimeout(eng.unlockHomeTimer);
   }, []);
 
   const place = useCallback(() => {
     const eng = engineRef.current;
     clearTimers();
+    clearTimeout(eng.unlockHomeTimer);
     eng.bottleUp = false;
     eng.state = 'idle';
     eng.pct = 0;
     eng.energy = 0;
     eng.shakesCount = 0;
+    eng.resShakes = 0;
+    eng.idleShakes = [];
+    eng.homeLocked = true;
+
+    // Bottle must remain still for at least 2.5s before home can accept a new game
+    eng.unlockHomeTimer = setTimeout(() => {
+      eng.homeLocked = false;
+      eng.idleShakes = [];
+    }, 2500);
+
     audioManager.stopFlightLoop();
     setActiveScreen('idle');
     setOpState('ATTRACT');
@@ -141,6 +158,7 @@ export const TotemGame: React.FC = () => {
   const cpHit = useCallback((j: number) => {
     const D = DEST[j];
     const last = j === DEST.length - 1;
+    audioManager.playCheckpoint(last);
     const bn = banRef.current;
     if (!bn) return;
     bn.innerHTML = `<div class="bR"><img src="/totem-assets/asset_42_78160ffd.webp" alt=""><div class="tx"><small>${
@@ -221,7 +239,8 @@ export const TotemGame: React.FC = () => {
       }
     }
 
-    let rt = 60;
+    let rt = 30;
+    eng.resShakes = 0;
     setResTimer(rt);
     clearInterval(eng.resInterval);
     eng.resInterval = setInterval(() => {
@@ -345,6 +364,17 @@ export const TotemGame: React.FC = () => {
       const now = performance.now();
 
       if (eng.state === 'idle') {
+        // If returning home, reject all shakes and require 2 seconds of pure calm to unlock
+        if (eng.homeLocked) {
+          eng.idleShakes = [];
+          clearTimeout(eng.unlockHomeTimer);
+          eng.unlockHomeTimer = setTimeout(() => {
+            eng.homeLocked = false;
+            eng.idleShakes = [];
+          }, 2000);
+          return;
+        }
+
         eng.idleShakes = eng.idleShakes.filter((x) => now - x < 1400);
         eng.idleShakes.push(now);
         eng.lastShake = now;
@@ -364,14 +394,26 @@ export const TotemGame: React.FC = () => {
         return;
       }
 
+      if (eng.state === 'res') {
+        eng.resShakes = (eng.resShakes || 0) + 1;
+        audioManager.playButtonClick();
+        if (eng.resShakes >= 5) {
+          eng.resShakes = 0;
+          eng.idleShakes = [];
+          clearInterval(eng.resInterval);
+          place();
+        }
+        return;
+      }
+
       if (eng.state !== 'shake') return;
 
       eng.lastShake = now;
       eng.shakesCount++;
 
       const intFactor = intensity ? Math.min(1.4, Math.max(0.7, intensity / 75)) : 1.0;
-      eng.energy = Math.min(1, eng.energy + 0.3);
-      eng.pct = Math.min(100, eng.pct + (2.6 + Math.random() * 1.1) * intFactor);
+      eng.energy = Math.min(1, eng.energy + 0.25);
+      eng.pct = Math.min(100, eng.pct + (1.05 + Math.random() * 0.35) * intFactor);
 
       setOpScore(Math.round(eng.pct * 100));
       setOpEnergy(Math.round(eng.pct));
@@ -391,7 +433,7 @@ export const TotemGame: React.FC = () => {
         shoutRef.current.classList.add('k');
       }
     },
-    [startCountdown]
+    [place, startCountdown]
   );
 
   useEffect(() => {
@@ -489,8 +531,15 @@ export const TotemGame: React.FC = () => {
     fitStage();
     window.addEventListener('resize', fitStage);
 
+    const unlockAudio = () => audioManager.unlock();
+    window.addEventListener('pointerdown', unlockAudio, { capture: true });
+    window.addEventListener('keydown', unlockAudio, { capture: true });
+    window.addEventListener('touchstart', unlockAudio, { capture: true });
+    window.addEventListener('click', unlockAudio, { capture: true });
+
     hardwareBridge.connect();
     const unsubShake = hardwareBridge.onShake((event: ShakeEvent) => {
+      audioManager.unlock();
       handleShake(event.intensity);
     });
 
@@ -806,6 +855,10 @@ export const TotemGame: React.FC = () => {
     rafId = requestAnimationFrame(loop);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'p' || e.key === 'P') {
+        setIsQrModalOpen((prev) => !prev);
+        return;
+      }
       if (e.key === 'o' || e.key === 'O' || (e.ctrlKey && e.shiftKey && (e.key === 'd' || e.key === 'D'))) {
         setIsOperatorOpen((prev) => !prev);
         return;
@@ -829,6 +882,10 @@ export const TotemGame: React.FC = () => {
       cancelAnimationFrame(rafId);
       clearTimers();
       unsubShake();
+      window.removeEventListener('pointerdown', unlockAudio, { capture: true });
+      window.removeEventListener('keydown', unlockAudio, { capture: true });
+      window.removeEventListener('touchstart', unlockAudio, { capture: true });
+      window.removeEventListener('click', unlockAudio, { capture: true });
       window.removeEventListener('resize', fitStage);
       window.removeEventListener('keydown', onKeyDown);
     };
@@ -879,6 +936,20 @@ export const TotemGame: React.FC = () => {
                 }
               } else if (act.type === 'RESET') {
                 place();
+              } else if (act.type === 'RESET_LEADERBOARD' || (act.type as string) === 'RESET_PLAYER_DATA') {
+                savePlays([]);
+                try {
+                  localStorage.removeItem('cokeitup_real_plays');
+                } catch {
+                  // ignore
+                }
+                setResData((prev) => ({
+                  ...prev,
+                  rkN: 1,
+                  rkT: 1,
+                  rkTxt: "Farthest flight today. You're unstoppable!",
+                }));
+                place();
               } else if (act.type === 'MUTE') {
                 toggleAudio();
               }
@@ -907,6 +978,7 @@ export const TotemGame: React.FC = () => {
         id="stage"
         ref={stageRef}
         onPointerDown={() => {
+          audioManager.unlock();
           if (engineRef.current.state === 'res') {
             place();
           } else {
@@ -968,6 +1040,11 @@ export const TotemGame: React.FC = () => {
         score={opScore}
         energy={opEnergy}
         onResetSession={place}
+      />
+
+      <OperatorQrModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
       />
     </div>
   );

@@ -33,7 +33,8 @@ class HardwareBridge {
     }
 
     try {
-      const url = `ws://127.0.0.1:${port}`;
+      const host = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : '127.0.0.1';
+      const url = `ws://${host}:${port}`;
       this.ws = new WebSocket(url);
 
       this.ws.onopen = () => {

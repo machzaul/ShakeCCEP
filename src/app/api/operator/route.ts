@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import os from 'os';
+import { getPlayerDataStats, resetLeaderboard } from '@/lib/db';
 
 // In-memory runtime state for kiosk & mobile operator sync
 interface OperatorSharedState {
@@ -39,17 +40,77 @@ let sharedState: OperatorSharedState = {
 
 let pendingActions: OperatorAction[] = [];
 
-function getLocalIp(): string {
+export interface NetworkInterfaceInfo {
+  name: string;
+  ip: string;
+  type: 'hotspot' | 'wifi' | 'ethernet' | 'other';
+}
+
+function getAllLocalIps(): NetworkInterfaceInfo[] {
   const ifaces = os.networkInterfaces();
-  for (const dev in ifaces) {
-    const list = ifaces[dev];
-    if (list) {
-      for (const details of list) {
-        if (details.family === 'IPv4' && !details.internal && !details.address.startsWith('169.254')) {
-          return details.address;
+  const results: NetworkInterfaceInfo[] = [];
+
+  for (const [name, list] of Object.entries(ifaces)) {
+    if (!list) continue;
+    const lowerName = name.toLowerCase();
+
+    // Skip virtual/docker/WSL/loopback interfaces
+    if (
+      lowerName.includes('virtual') ||
+      lowerName.includes('vethernet') ||
+      lowerName.includes('wsl') ||
+      lowerName.includes('vmware') ||
+      lowerName.includes('loopback') ||
+      lowerName.includes('bluetooth')
+    ) {
+      continue;
+    }
+
+    for (const details of list) {
+      if (
+        details.family === 'IPv4' &&
+        !details.internal &&
+        !details.address.startsWith('127.') &&
+        !details.address.startsWith('169.254.')
+      ) {
+        let type: 'hotspot' | 'wifi' | 'ethernet' | 'other' = 'other';
+        if (
+          lowerName.includes('wi-fi') ||
+          lowerName.includes('wireless') ||
+          lowerName.includes('wlan')
+        ) {
+          type = 'wifi';
+        } else if (
+          lowerName.includes('hotspot') ||
+          lowerName.includes('local area connection*')
+        ) {
+          type = 'hotspot';
+        } else if (lowerName.includes('ethernet')) {
+          type = 'ethernet';
         }
+
+        results.push({
+          name,
+          ip: details.address,
+          type,
+        });
       }
     }
+  }
+
+  // Prioritize Mobile Hotspot and Wi-Fi adapters for mobile access
+  results.sort((a, b) => {
+    const priority = { hotspot: 0, wifi: 1, ethernet: 2, other: 3 };
+    return priority[a.type] - priority[b.type];
+  });
+
+  return results;
+}
+
+function getLocalIp(): string {
+  const all = getAllLocalIps();
+  if (all.length > 0) {
+    return all[0].ip;
   }
   return '127.0.0.1';
 }
@@ -66,12 +127,30 @@ export async function GET(request: Request) {
     actionsToReturn = [...pendingActions];
   }
 
-  return NextResponse.json({
-    status: sharedState,
-    actions: actionsToReturn,
-    localIp: getLocalIp(),
-    serverTime: Date.now(),
-  });
+  const allIps = getAllLocalIps();
+  const primaryIp = allIps.length > 0 ? allIps[0].ip : '127.0.0.1';
+  const primaryName = allIps.length > 0 ? allIps[0].name : 'Localhost';
+  const playerStats = await getPlayerDataStats();
+
+  return NextResponse.json(
+    {
+      status: sharedState,
+      actions: actionsToReturn,
+      localIp: primaryIp,
+      interfaceName: primaryName,
+      allIps,
+      playerStats,
+      operatorUrl: `http://${primaryIp}:3000/operator`,
+      serverTime: Date.now(),
+    },
+    {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+        Pragma: 'no-cache',
+        Expires: '0',
+      },
+    }
+  );
 }
 
 export async function POST(request: Request) {
@@ -90,9 +169,18 @@ export async function POST(request: Request) {
 
     // 2. Mobile operator dispatching an action to the kiosk
     if (body.type === 'ACTION') {
+      // If action is to delete/reset player data, reset SQLite database immediately
+      if (body.action === 'RESET_PLAYER_DATA' || body.action === 'RESET_LEADERBOARD') {
+        try {
+          await resetLeaderboard();
+        } catch (dbErr) {
+          console.error('Failed to reset db on operator action:', dbErr);
+        }
+      }
+
       const action: OperatorAction = {
         id: `${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        type: body.action,
+        type: body.action === 'RESET_LEADERBOARD' ? 'RESET_LEADERBOARD' : body.action,
         payload: body.payload,
         createdAt: Date.now(),
       };
@@ -101,7 +189,9 @@ export async function POST(request: Request) {
         pendingActions = pendingActions.slice(-10);
       }
       pendingActions.push(action);
-      return NextResponse.json({ ok: true, queuedAction: action });
+
+      const latestStats = await getPlayerDataStats();
+      return NextResponse.json({ ok: true, queuedAction: action, playerStats: latestStats });
     }
 
     return NextResponse.json({ error: 'Unknown payload type' }, { status: 400 });

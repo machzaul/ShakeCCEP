@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { hardwareBridge } from '@/lib/hardwareBridge';
 
 interface OperatorStatus {
   connected: boolean;
@@ -32,9 +33,21 @@ export default function OperatorPage() {
   });
 
   const [localIp, setLocalIp] = useState<string>('localhost');
+  const [allIps, setAllIps] = useState<Array<{ name: string; ip: string; type: string }>>([]);
   const [copied, setCopied] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [isResettingDb, setIsResettingDb] = useState(false);
+  const [playerStats, setPlayerStats] = useState<{
+    totalPlayers: number;
+    bestScore: number;
+    bestDistance: number;
+    latestPlayerName: string;
+  }>({
+    totalPlayers: 0,
+    bestScore: 0,
+    bestDistance: 0,
+    latestPlayerName: '-',
+  });
 
   // Poll server state every 500ms
   const fetchStatus = useCallback(async () => {
@@ -48,6 +61,12 @@ export default function OperatorPage() {
         if (data.localIp) {
           setLocalIp(data.localIp);
         }
+        if (data.allIps) {
+          setAllIps(data.allIps);
+        }
+        if (data.playerStats) {
+          setPlayerStats(data.playerStats);
+        }
       }
     } catch {
       // offline
@@ -55,9 +74,32 @@ export default function OperatorPage() {
   }, []);
 
   useEffect(() => {
+    // If opened on a mobile device, use the actual host the phone connected to
+    if (typeof window !== 'undefined' && window.location.hostname && window.location.hostname !== 'localhost') {
+      setLocalIp(window.location.hostname);
+    }
+
     fetchStatus();
     const interval = setInterval(fetchStatus, 500);
-    return () => clearInterval(interval);
+
+    // Only update from direct hardwareBridge if it's connected; otherwise preserve server state
+    hardwareBridge.connect();
+    const unsub = hardwareBridge.onStatus((hw) => {
+      if (hw.connected) {
+        setStatus((prev) => ({
+          ...prev,
+          connected: true,
+          deviceName: hw.name || prev.deviceName,
+          batteryLevel: hw.batteryLevel ?? prev.batteryLevel,
+          totalShakes: hw.totalEvents || prev.totalShakes,
+        }));
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      unsub();
+    };
   }, [fetchStatus]);
 
   const sendAction = async (action: string, payload?: any, label?: string) => {
@@ -80,21 +122,41 @@ export default function OperatorPage() {
     }
   };
 
-  const handleResetLeaderboard = async () => {
-    if (!confirm('Yakin ingin menghapus seluruh data skor & leaderboard offline?')) {
+  const handleDeletePlayerData = async () => {
+    if (
+      !confirm(
+        'YAKIN INGIN MENGHAPUS SEMUA DATA PEMAIN?\n\nSemua riwayat skor, rekor jarak, dan leaderboard hari ini akan direset dari nol (0 pemain).'
+      )
+    ) {
       return;
     }
     setIsResettingDb(true);
     try {
+      // 1. Dispatch action to kiosk so kiosk resets its local state & localStorage
+      await sendAction('RESET_PLAYER_DATA', null, 'HAPUS SEMUA DATA PEMAIN');
+
+      // 2. Clear SQLite database
       const res = await fetch('/api/leaderboard', { method: 'DELETE' });
       if (res.ok) {
-        setActionFeedback('LEADERBOARD DIHAPUS!');
-        setTimeout(() => setActionFeedback(null), 2500);
+        const data = await res.json();
+        if (data.stats) {
+          setPlayerStats(data.stats);
+        } else {
+          setPlayerStats({
+            totalPlayers: 0,
+            bestScore: 0,
+            bestDistance: 0,
+            latestPlayerName: '-',
+          });
+        }
+        setActionFeedback('DATA PEMAIN & SKOR BERHASIL DIRESET!');
+        setTimeout(() => setActionFeedback(null), 3000);
       }
     } catch {
-      setActionFeedback('GAGAL RESET DB');
+      setActionFeedback('GAGAL MERESET DATA PEMAIN');
     } finally {
       setIsResettingDb(false);
+      fetchStatus();
     }
   };
 
@@ -128,7 +190,10 @@ export default function OperatorPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none pb-12">
+    <div
+      className="min-h-screen w-full bg-slate-950 text-slate-100 flex flex-col font-sans overflow-x-hidden overflow-y-auto pb-28 touch-pan-y"
+      style={{ WebkitOverflowScrolling: 'touch' }}
+    >
       {/* Top Header */}
       <header className="bg-slate-900 border-b border-slate-800 px-4 py-3.5 sticky top-0 z-30 shadow-lg">
         <div className="max-w-md mx-auto flex items-center justify-between">
@@ -309,23 +374,61 @@ export default function OperatorPage() {
           </div>
         </div>
 
-        {/* Database Management */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 mt-2 flex flex-col gap-3">
+        {/* Player Data Management & Reset */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 mt-2 flex flex-col gap-3 shadow-md">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Database Leaderboard
+            <div className="flex items-center gap-2">
+              <span className="text-base">👥</span>
+              <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                Manajemen Data Pemain
+              </span>
+            </div>
+            <span className="text-[10px] font-mono bg-slate-800 text-emerald-400 font-bold px-2 py-0.5 rounded border border-slate-700">
+              OFFLINE SQLITE
             </span>
-            <span className="text-[11px] font-mono text-emerald-400 font-bold">SQLITE OFFLINE</span>
           </div>
+
+          {/* Player Statistics Grid */}
+          <div className="grid grid-cols-3 gap-2 bg-slate-950/70 p-3 rounded-xl border border-slate-800/80 text-center">
+            <div>
+              <span className="text-[10px] text-slate-400 uppercase font-semibold block">
+                Total Pemain
+              </span>
+              <p className="text-lg font-bold font-mono text-amber-400 mt-0.5">
+                {playerStats.totalPlayers}
+              </p>
+            </div>
+            <div>
+              <span className="text-[10px] text-slate-400 uppercase font-semibold block truncate">
+                Jarak Terjauh
+              </span>
+              <p className="text-lg font-bold font-mono text-emerald-400 mt-0.5 truncate">
+                {playerStats.bestDistance > 0 ? `${playerStats.bestDistance.toLocaleString()} km` : '-'}
+              </p>
+            </div>
+            <div>
+              <span className="text-[10px] text-slate-400 uppercase font-semibold block truncate">
+                Pemain Terakhir
+              </span>
+              <p className="text-xs font-bold font-mono text-slate-200 mt-1 truncate">
+                {playerStats.latestPlayerName}
+              </p>
+            </div>
+          </div>
+
           <p className="text-xs text-slate-400 leading-relaxed">
-            Hapus riwayat skor dan leaderboard pemain jika ingin memulai hari/event baru dari nol.
+            Hapus riwayat pemain dan reset seluruh skor jika ingin memulai sesi event atau hari baru dari nol.
           </p>
+
           <button
-            onClick={handleResetLeaderboard}
+            onClick={handleDeletePlayerData}
             disabled={isResettingDb}
-            className="w-full py-3 bg-red-950/40 hover:bg-red-900/60 active:scale-[0.98] text-red-300 border border-red-800/60 rounded-xl font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
+            className="w-full py-3.5 bg-gradient-to-r from-red-950 via-red-900 to-red-950 hover:from-red-900 hover:to-red-800 active:scale-[0.98] text-red-200 border border-red-700/80 rounded-xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-red-950/30"
           >
-            {isResettingDb ? 'MENGHAPUS...' : '⚠️ RESET SEMUA SKOR LEADERBOARD'}
+            <span>🗑️</span>
+            <span>
+              {isResettingDb ? 'MENGHAPUS DATA...' : 'HAPUS SEMUA DATA PEMAIN (RESET PEMAIN)'}
+            </span>
           </button>
         </div>
 

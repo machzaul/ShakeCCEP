@@ -57,62 +57,67 @@ The game strictly implements all 12 wireframe reference screens:
 
 ---
 
-## 4. Quick Start & Development
+## 4. Quick Start & Seamless Cloning Setup
 
-### 1. Prerequisites
-- Node.js LTS (v20+ or v24+)
-- Python 3.10+
-
-### 2. Install Dependencies
-```bash
-pnpm install
-python -m pip install bleak websockets
+### 1-Click Auto Setup (Direkomendasikan setelah clone):
+Cukup jalankan file batch di root folder:
+```cmd
+INSTALL.bat
 ```
-
-### 3. Run Development Mode
-Start the local Python BLE WebSocket server:
-```bash
-python python/ble_receiver.py
-```
-In a second terminal, start the Next.js development server:
-```bash
-pnpm dev
-```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-> **Uji Coba Tanpa Botol Fisik (Button A):**  
-> Saat masuk ke fase gameplay shake (layar 06–09), Anda dapat langsung mengocok botol secara virtual dengan:
-> 1. Menekan tombol **`A`** pada keyboard.
-> 2. Mengklik tombol merah **`[A] SHAKE BOTOL (TEKAN TOMBOL A)`** yang tampil di layar.
-> 3. Setiap penekanan tombol akan memicu penambahan poin acak realistis (+180–+245 pts), memunculkan efek animasi teks pop-up nilai poin, menggoyangkan botol secara dinamis, dan menaikkan cairan energi.
+Script ini akan otomatis:
+1. Memeriksa Python & menginstall `python/requirements.txt` (`bleak`, `websockets`).
+2. Menginstall dependensi Node.js (`pnpm install` / `npm install`).
+3. Melakukan build Next.js Production (`pnpm build`).
+4. Mengkonfigurasi Windows Firewall untuk membuka port 3000 (Next.js) & 8765 (BLE WebSocket).
 
 ---
 
-## 5. Production Windows Kiosk Deployment
+## 5. Menjalankan Kiosk & Remote Operator
 
-### One-Click Launch:
-Double click or run:
+### Menjalankan Game Kiosk (1-Click):
+Cukup klik dua kali:
 ```cmd
-scripts\start_kiosk.bat
+START_KIOSK.bat
 ```
-This automatically starts the Python BLE receiver, Next.js production server, and launches Chrome in fullscreen kiosk mode.
+Script ini akan:
+- Memastikan build produksi tersedia.
+- Menjalankan Python BLE receiver bridge (background).
+- Menjalankan Next.js server di `0.0.0.0:3000` (dapat diakses lokal).
+- Membuka Chrome secara otomatis dalam mode Fullscreen Kiosk.
 
-### Stop All Services:
+### Menghentikan Semua Service:
 ```cmd
-scripts\stop_kiosk.bat
+STOP_KIOSK.bat
 ```
+
+### Auto-Start Kiosk saat Mini PC / Komputer Dinyalakan:
+Jalankan:
+```cmd
+scripts\enable_autostart_on_boot.bat
+```
+Pilih opsi **`[1]`** untuk mendaftarkan launcher ke Startup Windows, sehingga begitu Mini PC menyala di venue / mall, Kiosk akan otomatis langsung terbuka tanpa perlu klik apapun!
 
 ---
 
-## 6. Operator Diagnostic Console
+## 6. Remote Operator Mobile (HP) & Hotspot
 
-Press **`[O]`** or **`[Ctrl + Shift + D]`** on a connected keyboard to toggle the hidden operator console:
-- Live BLE connection status & device name.
-- WebSocket port 8765 bridge status & packet counter.
-- Live FPS and state machine tracking.
-- Test shake trigger buttons (Intensity 80 / 100).
-- Global audio mute toggle.
-- Safe local leaderboard reset button.
+Game dilengkapi web operator responsif khusus smartphone di `/operator`:
+- **Keamanan Kiosk (Middleware):** Akses ke `/` (layar game) dari HP / jaringan lokal akan otomatis di-redirect ke `/operator`, sehingga layar game hanya bisa dimainkan di layar fisik Kiosk.
+- **Tampilkan QR Operator di Layar Game:** Tekan tombol **`[P]`** pada keyboard saat game berada di mode Kiosk.
+  - **Tab 1 (Operator URL):** Menampilkan QR Code yang mengarah ke `http://<IP-LOKAL>:3000/operator` (otomatis mendeteksi IP Wi-Fi/Hotspot).
+  - **Tab 2 (Sambung Wi-Fi):** Menampilkan QR Code standar Wi-Fi agar HP operator bisa langsung terhubung ke Mobile Hotspot PC hanya dengan scan kamera HP tanpa perlu mengetik password.
+- **Fitur Halaman `/operator` di HP:**
+  - Status koneksi Bluetooth (Botol 1 / Botol 2) & level baterai real-time.
+  - Mulai Game & Stop Game secara remote.
+  - Inject Shake (Akselerasi) untuk testing dari jauh.
+  - **Manajemen Data Pemain:** Statistik total pemain, jarak rekor tertinggi, nama pemain terakhir, dan tombol **`[🗑️ HAPUS SEMUA DATA PEMAIN (RESET PEMAIN)]`** untuk mereset turnamen/event.
+
+---
+
+## 7. Operator Diagnostic Console di Layar Kiosk
+
+Tekan **`[O]`** atau **`[Ctrl + Shift + D]`** pada keyboard untuk membuka menu diagnostik overlay langsung di layar Kiosk.
+Tekan **`[P]`** untuk membuka pop-up QR Code Remote Operator & Hotspot.
 
 ---
 

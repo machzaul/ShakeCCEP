@@ -43,7 +43,7 @@ export const ResultScreenTotem: React.FC<ResultScreenTotemProps> = ({
     return rects;
   }, []);
 
-  const progressPercent = Math.max(0, Math.min(100, (resTimer / 60) * 100));
+  const progressPercent = Math.max(0, Math.min(100, (resTimer / 30) * 100));
 
   return (
     <section
@@ -111,7 +111,7 @@ export const ResultScreenTotem: React.FC<ResultScreenTotemProps> = ({
             Scan to get <span id="qPts">{resData.pts}</span> pts
           </b>
           <p>
-            Open the <strong>Sales Rally microsite</strong> and scan this QR before the timer ends. Put the bottle back to finish early.
+            Open the <strong>Sales Rally microsite</strong> and scan this QR before the timer ends. Shake 5x to return home early.
           </p>
           <div
             className="tmr"
@@ -126,7 +126,7 @@ export const ResultScreenTotem: React.FC<ResultScreenTotemProps> = ({
         </div>
       </div>
       <div className="again" id="again">
-        Put the bottle back anytime to finish
+        Shake 5x anytime to finish early
       </div>
     </section>
   );
