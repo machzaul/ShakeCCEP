@@ -72,7 +72,7 @@ export const TotemGame: React.FC = () => {
     rkT: 1,
     rkTxt: "Farthest flight today. You're unstoppable!",
   });
-  const [resTimer, setResTimer] = useState(30);
+  const [resTimer, setResTimer] = useState(60);
   const [isAudioMuted, setIsAudioMuted] = useState(!audioManager.isEnabled());
 
   const toggleAudio = useCallback(() => {
@@ -239,7 +239,7 @@ export const TotemGame: React.FC = () => {
       }
     }
 
-    let rt = 30;
+    let rt = 60;
     eng.resShakes = 0;
     setResTimer(rt);
     clearInterval(eng.resInterval);

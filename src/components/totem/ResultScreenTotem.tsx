@@ -43,7 +43,7 @@ export const ResultScreenTotem: React.FC<ResultScreenTotemProps> = ({
     return rects;
   }, []);
 
-  const progressPercent = Math.max(0, Math.min(100, (resTimer / 30) * 100));
+  const progressPercent = Math.max(0, Math.min(100, (resTimer / 60) * 100));
 
   return (
     <section
