@@ -3,9 +3,12 @@ title COCA-COLA SHAKE - LAUNCHER
 color 0C
 cd /d "%~dp0"
 
-:: Cek apakah build produksi sudah ada, jika belum otomatis build dulu
-if not exist ".next" (
-    echo [INFO] Build produksi belum ditemukan. Membangun aplikasi terlebih dahulu...
+:: Cek apakah build produksi sudah lengkap (ada BUILD_ID)
+if not exist ".next\BUILD_ID" (
+    echo =========================================================
+    echo [INFO] Build produksi belum ditemukan atau belum lengkap.
+    echo Membangun aplikasi Next.js (next build)... Mohon tunggu...
+    echo =========================================================
     where pnpm >nul 2>&1
     if %ERRORLEVEL% EQU 0 (
         call pnpm build
