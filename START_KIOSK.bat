@@ -19,3 +19,6 @@ if not exist ".next\BUILD_ID" (
 
 :: Jalankan script utama start_kiosk.bat
 call scripts\start_kiosk.bat
+
+echo.
+pause
