@@ -1,0 +1,81 @@
+PANDUAN INSTALASI MANUAL - COCA-COLA SHAKE KIOSK (WINDOWS)
+=========================================================
+
+Jalankan langkah-langkah ini dari Command Prompt (CMD), bukan dengan klik dua kali
+file BAT. Dengan CMD tetap terbuka, pesan error tidak langsung hilang.
+
+1. Buka CMD di folder project
+-----------------------------
+Di File Explorer, buka folder project, klik address bar, ketik cmd, lalu tekan Enter.
+
+Pastikan CMD berada di folder yang berisi INSTALL.bat, package.json, dan folder python.
+Periksa:
+
+    cd
+    dir
+
+2. Periksa Python dan Node.js
+-----------------------------
+
+    python --version
+    node --version
+    npm --version
+
+Project memerlukan Python 3.10+ dan Node.js LTS. Jika salah satu perintah tidak
+dikenali, instal program tersebut, tutup CMD, buka CMD baru, lalu ulangi pemeriksaan.
+
+3. Pasang dependensi Python
+---------------------------
+
+    python -m pip install -r python\requirements.txt
+
+Jika gagal, jangan lanjut dulu. Salin pesan error dari CMD.
+
+4. Pasang dependensi Node.js
+----------------------------
+
+    npm install
+
+Jika gagal, jangan lanjut dulu. Salin pesan error dari CMD.
+
+5. Build aplikasi production
+----------------------------
+
+    npm run build
+
+Tunggu sampai selesai. Build berhasil jika muncul ringkasan Route dan tidak ada
+pesan error. Jika gagal, salin pesan error dari CMD.
+
+6. Jalankan kiosk dan lihat log
+-------------------------------
+
+    START_KIOSK.bat
+
+Biarkan jendela CMD tetap terbuka. Script akan membuka jendela terpisah bernama
+"BLE Receiver" dan "Next.js Server". Jika kiosk tidak terbuka, periksa isi semua
+jendela tersebut dan salin pesan error-nya.
+
+7. Tes server secara terpisah (jika langkah 6 gagal)
+----------------------------------------------------
+
+Buka CMD pertama di folder project, lalu jalankan:
+
+    npm run start
+
+Biarkan jendela ini terbuka. Pada CMD kedua yang juga dibuka di folder project,
+jalankan:
+
+    python -u python\ble_receiver.py
+
+Kemudian buka browser dan akses:
+
+    http://localhost:3000
+
+Jika server web gagal, kirim pesan dari CMD pertama. Jika BLE receiver gagal,
+kirim pesan dari CMD kedua. Untuk tes halaman web, receiver BLE boleh dihentikan
+dengan Ctrl+C setelah error-nya dicatat.
+
+Catatan:
+- Jalankan perintah dari folder utama project, bukan dari folder scripts.
+- Jangan tutup jendela server selama kiosk sedang dipakai.
+- Untuk menghentikan proses server di CMD, tekan Ctrl+C.
